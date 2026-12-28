@@ -6,11 +6,15 @@ import type {
   CreateRequest,
   UpdateRequest,
   ListRequest,
+  FixedCost,
+  FixedCostCreateRequest,
+  FixedCostUpdateRequest,
 } from '../types';
 import {
   mockRecords,
   mockCategories,
   mockMembers,
+  mockFixedCosts,
 } from '../mocks/data';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
@@ -34,6 +38,11 @@ const CONNECTION_ERROR_MESSAGE = 'サーバーとの通信に失敗しました�
  * API が返す業務エラー（success: false）とは区別し、こちらだけリトライ対象にする。
  */
 export class ConnectionError extends Error {}
+
+/** 画面に出すエラーの文言。通信エラーは原因が分かりにくいので fallback にし、入力チェックなど API のエラーはそのまま出す */
+export function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof ConnectionError || !(err instanceof Error) ? fallback : err.message;
+}
 
 async function send<T>(action: string, payload: Record<string, unknown>): Promise<T> {
   let text: string;
@@ -97,6 +106,8 @@ export async function verifyLogin(authId: string, authPassword: string): Promise
 
 // モック用のインメモリストア
 let mockStore = [...mockRecords];
+let mockFixedCostStore = [...mockFixedCosts];
+let mockSeq = 0;
 
 export const api = {
   // 家計簿CRUD
@@ -114,7 +125,7 @@ export const api = {
   async create(data: CreateRequest): Promise<KakeiboRecord> {
     if (USE_MOCK) {
       const record: KakeiboRecord = {
-        id: `r${Date.now()}`,
+        id: `r${Date.now()}-${++mockSeq}`,
         ...data,
         childCategory: data.childCategory || '',
         storeName: data.storeName || '',
@@ -155,5 +166,38 @@ export const api = {
   async memberList(): Promise<MemberRecord[]> {
     if (USE_MOCK) return mockMembers;
     return request<MemberRecord[]>('memberList', {}, { retry: true });
+  },
+
+  // 固定費
+  async fixedCostList(): Promise<FixedCost[]> {
+    if (USE_MOCK) return [...mockFixedCostStore];
+    return request<FixedCost[]>('fixedCostList', {}, { retry: true });
+  },
+
+  async fixedCostCreate(data: FixedCostCreateRequest): Promise<FixedCost> {
+    if (USE_MOCK) {
+      const fixedCost: FixedCost = { id: `f${Date.now()}-${++mockSeq}`, ...data };
+      mockFixedCostStore.push(fixedCost);
+      return fixedCost;
+    }
+    return request<FixedCost>('fixedCostCreate', data as unknown as Record<string, unknown>);
+  },
+
+  async fixedCostUpdate(data: FixedCostUpdateRequest): Promise<FixedCost> {
+    if (USE_MOCK) {
+      const idx = mockFixedCostStore.findIndex(f => f.id === data.id);
+      if (idx === -1) throw new Error('固定費が見つかりません');
+      mockFixedCostStore[idx] = { ...mockFixedCostStore[idx], ...data };
+      return mockFixedCostStore[idx];
+    }
+    return request<FixedCost>('fixedCostUpdate', data as unknown as Record<string, unknown>);
+  },
+
+  async fixedCostDelete(id: string): Promise<{ id: string }> {
+    if (USE_MOCK) {
+      mockFixedCostStore = mockFixedCostStore.filter(f => f.id !== id);
+      return { id };
+    }
+    return request<{ id: string }>('fixedCostDelete', { id });
   },
 };

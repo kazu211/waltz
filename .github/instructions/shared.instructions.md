@@ -11,8 +11,8 @@
 ## 重要なルール
 
 - 型の追加・変更は必ず `shared/types.ts` で行うこと
-- `api/src/types.ts` は `shared/types.ts` からコピーされる生成ファイルのため、直接編集しないこと（`.gitignore` で除外済み）
-- コピー処理: `npm run api:copy-types`（`api:push` 実行時にも自動で呼ばれる）
+- `api/src/types.ts` と `app/src/types.ts` は `shared/types.ts` から作られる生成ファイルのため、直接編集しないこと（`.gitignore` で除外済み）
+- コピー処理: `npm run api:copy-types`（`api:push` 実行時にも自動で呼ばれる）、`npm run app:copy-types`（`app:dev` / `app:build` 実行時にも自動で呼ばれる。`export` を付けてコピーする）
 
 ## GAS 互換性の注意
 
@@ -28,6 +28,8 @@
 - `CreateRequest` / `UpdateRequest` / `DeleteRequest` / `ListRequest`: API リクエスト型
 - `ApiResponse<T>`: API レスポンス型
 - `CategoryRecord`: カテゴリレコード
-- `SummaryResponse` / `SummaryByCategoryResponse` / `CategorySummaryItem` / `MonthlyTrendResponse` / `MonthlyTrendItem`: 集計結果の型（app 側の集計で使用）
+- `CategorySummaryItem` / `MonthlyTrendItem`: 集計結果の型（app 側の集計で使用）
 - `MemberRecord`: メンバーレコード
+- `FixedCost`: 固定費（毎月くり返す収支の登録内容）
+- `FixedCostCreateRequest` / `FixedCostUpdateRequest`: 固定費の API リクエスト型
 - `ActionType`: アクション種別

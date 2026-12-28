@@ -82,7 +82,7 @@ export default function LoginPage() {
           )}
 
           {USE_MOCK && (
-            <p className="text-xs text-gray-400 text-center">
+            <p className="text-xs text-gray-500 text-center">
               デモモード — ID: demo / パスワード: demo
             </p>
           )}

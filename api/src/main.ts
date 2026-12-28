@@ -6,6 +6,7 @@
 const SHEET_NAME = '家計簿';
 const CATEGORY_SHEET_NAME = 'カテゴリ';
 const MEMBER_SHEET_NAME = 'メンバー';
+const FIXED_COST_SHEET_NAME = '固定費';
 const HEADERS: (keyof KakeiboRecord)[] = [
   'id', 'date', 'type', 'parentCategory', 'childCategory',
   'storeName', 'persons', 'amount', 'memo'
@@ -15,6 +16,10 @@ const CATEGORY_HEADERS: (keyof CategoryRecord)[] = [
 ];
 const MEMBER_HEADERS: (keyof MemberRecord)[] = [
   'id', 'name'
+];
+const FIXED_COST_HEADERS: (keyof FixedCost)[] = [
+  'id', 'name', 'type', 'parentCategory', 'childCategory',
+  'storeName', 'persons', 'amount', 'day', 'memo'
 ];
 /** JST（UTC+9）のオフセット。日本は夏時間がないため固定値で扱える */
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -57,6 +62,18 @@ function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Content.Tex
         break;
       case 'memberList':
         result = handleMemberList();
+        break;
+      case 'fixedCostList':
+        result = handleFixedCostList();
+        break;
+      case 'fixedCostCreate':
+        result = withWriteLock(() => handleFixedCostCreate(body));
+        break;
+      case 'fixedCostUpdate':
+        result = withWriteLock(() => handleFixedCostUpdate(body));
+        break;
+      case 'fixedCostDelete':
+        result = withWriteLock(() => handleFixedCostDelete(body));
         break;
       default:
         result = { success: false, error: `不明なアクション: ${action}` };
@@ -273,6 +290,108 @@ function handleMemberList(): ApiResponse<MemberRecord[]> {
 }
 
 // =============================================================================
+// 固定費ハンドラー
+// =============================================================================
+
+function handleFixedCostList(): ApiResponse<FixedCost[]> {
+  // 既存のスプレッドシートに後から足すシートのため、未作成でも空配列を返す
+  const sheet = getFixedCostSheet();
+  if (!sheet) {
+    return { success: true, data: [] };
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return { success: true, data: [] };
+  }
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, FIXED_COST_HEADERS.length).getValues();
+  // シートの並び順のまま返す。id が空の行（空行など）は読み飛ばす
+  const fixedCosts = rows
+    .filter(row => String(row[0]) !== '')
+    .map(rowToFixedCost);
+
+  return { success: true, data: fixedCosts };
+}
+
+function handleFixedCostCreate(body: FixedCostCreateRequest): ApiResponse<FixedCost> {
+  const fixedCost: FixedCost = {
+    id: generateUUID(),
+    name: body.name,
+    type: body.type,
+    parentCategory: body.parentCategory,
+    childCategory: body.childCategory,
+    storeName: body.storeName || '',
+    persons: body.persons || [],
+    amount: body.amount,
+    day: body.day,
+    memo: body.memo || '',
+  };
+
+  const validation = validateFixedCost(fixedCost);
+  if (validation) {
+    return { success: false, error: validation };
+  }
+
+  const sheet = getFixedCostSheetOrThrow();
+  sheet.appendRow(fixedCostToRow(fixedCost));
+
+  return { success: true, data: fixedCost };
+}
+
+function handleFixedCostUpdate(body: FixedCostUpdateRequest): ApiResponse<FixedCost> {
+  if (!body.id) {
+    return { success: false, error: 'id は必須です' };
+  }
+
+  const sheet = getFixedCostSheetOrThrow();
+  const rowIndex = findRowIndexById(sheet, body.id);
+  if (rowIndex === -1) {
+    return { success: false, error: `id: ${body.id} の固定費が見つかりません` };
+  }
+
+  const existing = rowToFixedCost(sheet.getRange(rowIndex, 1, 1, FIXED_COST_HEADERS.length).getValues()[0]);
+
+  const updated: FixedCost = {
+    id: existing.id,
+    name: body.name ?? existing.name,
+    type: body.type ?? existing.type,
+    parentCategory: body.parentCategory ?? existing.parentCategory,
+    childCategory: body.childCategory ?? existing.childCategory,
+    storeName: body.storeName ?? existing.storeName,
+    persons: body.persons ?? existing.persons,
+    amount: body.amount ?? existing.amount,
+    day: body.day ?? existing.day,
+    memo: body.memo ?? existing.memo,
+  };
+
+  const validation = validateFixedCost(updated);
+  if (validation) {
+    return { success: false, error: validation };
+  }
+
+  sheet.getRange(rowIndex, 1, 1, FIXED_COST_HEADERS.length).setValues([fixedCostToRow(updated)]);
+
+  return { success: true, data: updated };
+}
+
+function handleFixedCostDelete(body: DeleteRequest): ApiResponse<{ id: string }> {
+  if (!body.id) {
+    return { success: false, error: 'id は必須です' };
+  }
+
+  const sheet = getFixedCostSheetOrThrow();
+  const rowIndex = findRowIndexById(sheet, body.id);
+  if (rowIndex === -1) {
+    return { success: false, error: `id: ${body.id} の固定費が見つかりません` };
+  }
+
+  sheet.deleteRow(rowIndex);
+
+  return { success: true, data: { id: body.id } };
+}
+
+// =============================================================================
 // バリデーション
 // =============================================================================
 
@@ -294,9 +413,37 @@ function validateRecord(record: KakeiboRecord): string | null {
     return 'type は income または expense を指定してください';
   }
 
-  if (typeof record.amount !== 'number' || record.amount < 0) {
-    return 'amount は0以上の数値を指定してください';
+  if (typeof record.amount !== 'number' || !isFinite(record.amount)
+    || Math.floor(record.amount) !== record.amount || record.amount < 0) {
+    return 'amount は0以上の整数を指定してください';
   }
+
+  return null;
+}
+
+function validateFixedCost(fixedCost: FixedCost): string | null {
+  if (typeof fixedCost.name !== 'string' || fixedCost.name.trim() === '') return 'name は必須です';
+  if (!fixedCost.type) return 'type は必須です';
+  if (fixedCost.type !== 'income' && fixedCost.type !== 'expense') {
+    return 'type は income または expense を指定してください';
+  }
+  if (typeof fixedCost.parentCategory !== 'string' || fixedCost.parentCategory.trim() === '') {
+    return 'parentCategory は必須です';
+  }
+  if (typeof fixedCost.childCategory !== 'string' || fixedCost.childCategory.trim() === '') {
+    return 'childCategory は必須です';
+  }
+  if (fixedCost.amount === undefined || fixedCost.amount === null) return 'amount は必須です';
+  if (typeof fixedCost.amount !== 'number' || !isFinite(fixedCost.amount)
+    || Math.floor(fixedCost.amount) !== fixedCost.amount || fixedCost.amount < 0) {
+    return 'amount は0以上の整数を指定してください';
+  }
+  if (fixedCost.day === undefined || fixedCost.day === null) return 'day は必須です';
+  if (typeof fixedCost.day !== 'number' || Math.floor(fixedCost.day) !== fixedCost.day
+    || fixedCost.day < 1 || fixedCost.day > 31) {
+    return 'day は1〜31の整数を指定してください';
+  }
+  if (!Array.isArray(fixedCost.persons)) return 'persons は配列で指定してください';
 
   return null;
 }
@@ -308,8 +455,9 @@ function validateRecord(record: KakeiboRecord): string | null {
 /**
  * スプレッドシートの初期セットアップ。
  * GAS エディタから手動実行してください。
- * シート（家計簿・カテゴリ・メンバー）とヘッダー行を作成します。
+ * シート（家計簿・カテゴリ・メンバー・固定費）とヘッダー行を作成します。
  * 既存のシートがある場合はスキップするため、何度実行しても安全です。
+ * 後から増えたシート（固定費など）を既存のスプレッドシートに足すときも、これを実行します。
  */
 function initializeSpreadsheet(): void {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -318,6 +466,7 @@ function initializeSpreadsheet(): void {
     { name: SHEET_NAME, headers: [...HEADERS] },
     { name: CATEGORY_SHEET_NAME, headers: [...CATEGORY_HEADERS] },
     { name: MEMBER_SHEET_NAME, headers: [...MEMBER_HEADERS] },
+    { name: FIXED_COST_SHEET_NAME, headers: [...FIXED_COST_HEADERS] },
   ];
 
   const results: string[] = [];
@@ -343,9 +492,10 @@ function initializeSpreadsheet(): void {
     results.push(`✅「${name}」シートを作成しました`);
   }
 
-  // デフォルトの「シート1」を削除（初期セットアップ時のみ）
+  // デフォルトの「シート1」を削除（初期セットアップ時のみ）。
+  // シート追加のために再実行されることがあるため、中身が空のときだけ削除する
   const defaultSheet = ss.getSheetByName('シート1');
-  if (defaultSheet && ss.getSheets().length > 1) {
+  if (defaultSheet && ss.getSheets().length > 1 && defaultSheet.getLastRow() === 0) {
     ss.deleteSheet(defaultSheet);
     results.push('🗑️ デフォルトの「シート1」を削除しました');
   }
@@ -378,6 +528,22 @@ function getCategorySheet(): GoogleAppsScript.Spreadsheet.Sheet | null {
 function getMemberSheet(): GoogleAppsScript.Spreadsheet.Sheet | null {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   return ss.getSheetByName(MEMBER_SHEET_NAME);
+}
+
+function getFixedCostSheet(): GoogleAppsScript.Spreadsheet.Sheet | null {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ss.getSheetByName(FIXED_COST_SHEET_NAME);
+}
+
+/** 変更系で使う。シートが無ければ作成手順を案内するエラーにする */
+function getFixedCostSheetOrThrow(): GoogleAppsScript.Spreadsheet.Sheet {
+  const sheet = getFixedCostSheet();
+
+  if (!sheet) {
+    throw new Error(`「${FIXED_COST_SHEET_NAME}」シートが見つかりません。GAS エディタから initializeSpreadsheet() を実行してください。`);
+  }
+
+  return sheet;
 }
 
 function findRowIndexById(sheet: GoogleAppsScript.Spreadsheet.Sheet, id: string): number {
@@ -418,6 +584,36 @@ function rowToRecord(row: unknown[]): KakeiboRecord {
     persons: String(row[6]).split(',').filter(p => p.trim() !== ''),
     amount: Number(row[7]),
     memo: String(row[8]),
+  };
+}
+
+function fixedCostToRow(fixedCost: FixedCost): unknown[] {
+  return [
+    fixedCost.id,
+    fixedCost.name,
+    fixedCost.type,
+    fixedCost.parentCategory,
+    fixedCost.childCategory,
+    fixedCost.storeName,
+    Array.isArray(fixedCost.persons) ? fixedCost.persons.join(',') : fixedCost.persons,
+    fixedCost.amount,
+    fixedCost.day,
+    fixedCost.memo,
+  ];
+}
+
+function rowToFixedCost(row: unknown[]): FixedCost {
+  return {
+    id: String(row[0]),
+    name: String(row[1]),
+    type: String(row[2]) as TransactionType,
+    parentCategory: String(row[3]),
+    childCategory: String(row[4]),
+    storeName: String(row[5]),
+    persons: String(row[6]).split(',').filter(p => p.trim() !== ''),
+    amount: Number(row[7]),
+    day: Number(row[8]),
+    memo: String(row[9]),
   };
 }
 
