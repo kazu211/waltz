@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { resetStickyState } from '../lib/useStickyState';
 
 interface AuthState {
   isAuthenticated: boolean;
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     localStorage.removeItem('waltz_auth_id');
     localStorage.removeItem('waltz_auth_password');
+    resetStickyState();
     setAuth({ isAuthenticated: false });
   }, []);
 

@@ -11,6 +11,7 @@ info:
     - **ルーティング**: クエリパラメータ `action` で操作を切り分け
     - **認証**: リクエスト body に `authId` / `authPassword` を含める（全アクション共通）
     - **URL**: `https://script.google.com/macros/s/{DEPLOYMENT_ID}/exec?action={ACTION}`
+    - **エラー**: 失敗時も HTTP ステータスは 200。body が `ErrorResponse` の形（`success: false` と `error`）で返る
 
     > `AUTH_ID` / `AUTH_PASSWORD` が Script Properties に未設定の場合、認証はスキップされます。
   version: '1.0.0'
@@ -54,7 +55,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/KakeiboRecordResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/KakeiboRecordResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
 
   /?action=update:
     post:
@@ -81,7 +84,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/KakeiboRecordResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/KakeiboRecordResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
 
   /?action=delete:
     post:
@@ -106,7 +111,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DeleteResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/DeleteResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
 
   /?action=list:
     post:
@@ -133,7 +140,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/KakeiboRecordListResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/KakeiboRecordListResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
 
   /?action=categoryList:
     post:
@@ -159,7 +168,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CategoryListResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/CategoryListResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
 
   /?action=memberList:
     post:
@@ -185,7 +196,134 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MemberListResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/MemberListResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+
+  /?action=fixedCostList:
+    post:
+      summary: 固定費一覧取得
+      description: |
+        「固定費」シートから固定費（毎月くり返す収支の登録内容）を取得します。シートの並び順で返ります。
+        シートが存在しない場合は空配列が返ります。
+      operationId: fixedCostList
+      tags: [固定費]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthFields'
+            example:
+              authId: your-id
+              authPassword: your-password
+      responses:
+        '200':
+          description: 固定費一覧
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/FixedCostListResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+
+  /?action=fixedCostCreate:
+    post:
+      summary: 固定費新規作成
+      description: |
+        「固定費」シートが存在しない場合はエラーが返ります（GAS エディタから `initializeSpreadsheet()` を実行して作成してください）。
+      operationId: fixedCostCreate
+      tags: [固定費]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AuthFields'
+                - $ref: '#/components/schemas/FixedCostCreateRequest'
+            example:
+              authId: your-id
+              authPassword: your-password
+              name: 家賃
+              type: expense
+              parentCategory: 住居費
+              childCategory: 家賃
+              storeName: 管理会社A
+              persons: [太郎, 花子]
+              amount: 80000
+              day: 27
+              memo: ''
+      responses:
+        '200':
+          description: 作成成功
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/FixedCostResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+
+  /?action=fixedCostUpdate:
+    post:
+      summary: 固定費更新
+      description: |
+        指定したフィールドだけを更新します（部分更新）。
+        「固定費」シートが存在しない場合はエラーが返ります。
+      operationId: fixedCostUpdate
+      tags: [固定費]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AuthFields'
+                - $ref: '#/components/schemas/FixedCostUpdateRequest'
+            example:
+              authId: your-id
+              authPassword: your-password
+              id: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+              amount: 82000
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/FixedCostResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+
+  /?action=fixedCostDelete:
+    post:
+      summary: 固定費削除
+      description: |
+        固定費の登録内容だけを削除します。すでに家計簿に登録済みのレコードは変わりません。
+        「固定費」シートが存在しない場合はエラーが返ります。
+      operationId: fixedCostDelete
+      tags: [固定費]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AuthFields'
+                - $ref: '#/components/schemas/DeleteRequest'
+            example:
+              authId: your-id
+              authPassword: your-password
+              id: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+      responses:
+        '200':
+          description: 削除成功
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/DeleteResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
 
 components:
   schemas:
@@ -246,9 +384,9 @@ components:
             type: string
           description: 使用者
         amount:
-          type: number
+          type: integer
           minimum: 0
-          description: 金額（0以上）
+          description: 金額（0以上の整数）
         memo:
           type: string
           description: メモ
@@ -278,9 +416,9 @@ components:
             type: string
           description: 使用者
         amount:
-          type: number
+          type: integer
           minimum: 0
-          description: 金額（0以上）
+          description: 金額（0以上の整数）
         memo:
           type: string
           description: メモ
@@ -308,7 +446,7 @@ components:
           items:
             type: string
         amount:
-          type: number
+          type: integer
           minimum: 0
         memo:
           type: string
@@ -319,7 +457,7 @@ components:
       properties:
         id:
           type: string
-          description: 削除対象のレコード ID
+          description: 削除対象の ID
 
     ListRequest:
       type: object
@@ -419,3 +557,132 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MemberRecord'
+
+    # 固定費
+    FixedCost:
+      type: object
+      required: [id, name, type, parentCategory, childCategory, storeName, persons, amount, day, memo]
+      properties:
+        id:
+          type: string
+          description: UUID（自動生成）
+        name:
+          type: string
+          description: 一覧に出る名前（例：家賃）
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        parentCategory:
+          type: string
+          description: 親カテゴリ
+        childCategory:
+          type: string
+          description: 子カテゴリ
+        storeName:
+          type: string
+          description: 店名
+        persons:
+          type: array
+          items:
+            type: string
+          description: 使用者
+        amount:
+          type: integer
+          minimum: 0
+          description: 毎月の基本の金額（0以上の整数）
+        day:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: 毎月の日付（1〜31）。その月に無い日は月末として扱う（丸めるのは画面側）
+        memo:
+          type: string
+          description: メモ
+
+    FixedCostCreateRequest:
+      type: object
+      required: [name, type, parentCategory, childCategory, amount, day]
+      properties:
+        name:
+          type: string
+          description: 一覧に出る名前（例：家賃）
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        parentCategory:
+          type: string
+          description: 親カテゴリ
+        childCategory:
+          type: string
+          description: 子カテゴリ
+        storeName:
+          type: string
+          description: 店名
+        persons:
+          type: array
+          items:
+            type: string
+          description: 使用者
+        amount:
+          type: integer
+          minimum: 0
+          description: 毎月の基本の金額（0以上の整数）
+        day:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: 毎月の日付（1〜31）
+        memo:
+          type: string
+          description: メモ
+
+    FixedCostUpdateRequest:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          description: 更新対象の固定費 ID
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        parentCategory:
+          type: string
+        childCategory:
+          type: string
+        storeName:
+          type: string
+        persons:
+          type: array
+          items:
+            type: string
+        amount:
+          type: integer
+          minimum: 0
+        day:
+          type: integer
+          minimum: 1
+          maximum: 31
+        memo:
+          type: string
+
+    FixedCostResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          $ref: '#/components/schemas/FixedCost'
+
+    FixedCostListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FixedCost'

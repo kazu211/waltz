@@ -20,8 +20,8 @@ API 仕様は OpenAPI 3.0 形式で記述しています。
 | 認証 | body に `authId` / `authPassword` を含める |
 | URL | `https://script.google.com/macros/s/{DEPLOYMENT_ID}/exec?action={ACTION}` |
 | 日付 | `yyyy-MM-dd`（日本時間基準） |
-| 書き込みの排他 | `create` / `update` / `delete` は `LockService` で1件ずつ順番に処理（最大10秒待機し、待ちきれない場合はエラーを返す） |
-| 実行ログ | 各リクエストの `action`・処理時間（ms）・成否を出力。GAS エディタの「実行数」または `npm run api:logs` で確認できる |
+| 書き込みの排他 | `create` / `update` / `delete` / `fixedCostCreate` / `fixedCostUpdate` / `fixedCostDelete` は `LockService` で1件ずつ順番に処理（最大10秒待機し、待ちきれない場合はエラーを返す） |
+| 実行ログ | 各リクエストの `action`・処理時間（ms）・成否を出力（認証エラーを除く）。GAS エディタの「実行数」または `npm run api:logs` で確認できる |
 
 ### レスポンス形式
 
@@ -43,6 +43,10 @@ API 仕様は OpenAPI 3.0 形式で記述しています。
 | `list` | 家計簿レコード一覧取得 | 家計簿 |
 | `categoryList` | カテゴリ一覧取得（読み取り専用） | カテゴリ |
 | `memberList` | メンバー一覧取得（読み取り専用） | メンバー |
+| `fixedCostList` | 固定費一覧取得（シートの並び順） | 固定費 |
+| `fixedCostCreate` | 固定費新規作成 | 固定費 |
+| `fixedCostUpdate` | 固定費更新（指定したフィールドだけ更新） | 固定費 |
+| `fixedCostDelete` | 固定費削除 | 固定費 |
 
 ## データ構造
 
@@ -57,7 +61,7 @@ API 仕様は OpenAPI 3.0 形式で記述しています。
 | E | childCategory | string | - | 子カテゴリ（例: 外食、電車） |
 | F | storeName | string | - | 店名 |
 | G | persons | string | - | 使用者（カンマ区切り。例: `太郎,花子`） |
-| H | amount | number | ✅ | 金額（0以上） |
+| H | amount | number | ✅ | 金額（0以上の整数） |
 | I | memo | string | - | メモ |
 
 ### シート: カテゴリ
@@ -79,6 +83,37 @@ API 仕様は OpenAPI 3.0 形式で記述しています。
 | B | name | メンバー名 |
 
 > メンバーの追加・削除はスプレッドシート上で直接行ってください。
+
+### シート: 固定費
+
+毎月くり返す収支（家賃など）の登録内容です。ここにあるのは「ひな形」で、家計簿への登録は画面から手動で行います。
+
+| 列 | フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|---|
+| A | id | string | ✅ | UUID（自動生成） |
+| B | name | string | ✅ | 一覧に出る名前（例: 家賃） |
+| C | type | string | ✅ | `income`（収入）/ `expense`（支出） |
+| D | parentCategory | string | ✅ | 親カテゴリ |
+| E | childCategory | string | ✅ | 子カテゴリ |
+| F | storeName | string | - | 店名 |
+| G | persons | string | - | 使用者（カンマ区切り。例: `太郎,花子`） |
+| H | amount | number | ✅ | 毎月の基本の金額（0以上の整数） |
+| I | day | number | ✅ | 毎月の日付（1〜31 の整数）。その月に無い日は月末として扱う（丸めるのは画面側） |
+| J | memo | string | - | メモ |
+
+> `fixedCostList` は、シートが無い場合は空配列を返します。`fixedCostCreate` / `fixedCostUpdate` / `fixedCostDelete` は、シートが無い場合はエラーを返します。
+
+#### 既存のスプレッドシートに「固定費」シートを足す
+
+固定費の機能より前に作ったスプレッドシートには「固定費」シートがありません。次の手順で足してください。
+
+1. `npm run api:deploy` で最新のコードを反映する（`main` へのマージで自動デプロイ済みなら不要）
+2. `npm run api:open` で GAS エディタを開く
+3. 関数 `initializeSpreadsheet` を選んで実行する
+
+`initializeSpreadsheet()` は、無いシートだけを見出し行つきで作ります。すでにあるシート（家計簿・カテゴリ・メンバー）とそのデータは変更しません。空の「シート1」が残っている場合だけ、それを削除します。
+
+手動で作る場合は、シート名を `固定費` にして、1行目に上の表のフィールド名（`id` 〜 `memo`）を A 列から順に入力してください。
 
 ## 認証
 
@@ -180,5 +215,37 @@ curl -L -X POST "${BASE_URL}?action=categoryList" \
 curl -L -X POST "${BASE_URL}?action=memberList" \
   -H "Content-Type: text/plain" \
   -d "{\"authId\": \"${AUTH_ID}\", \"authPassword\": \"${AUTH_PASSWORD}\"}"
+```
+
+### 固定費一覧
+
+```bash
+curl -L -X POST "${BASE_URL}?action=fixedCostList" \
+  -H "Content-Type: text/plain" \
+  -d "{\"authId\": \"${AUTH_ID}\", \"authPassword\": \"${AUTH_PASSWORD}\"}"
+```
+
+### 固定費の新規作成
+
+```bash
+curl -L -X POST "${BASE_URL}?action=fixedCostCreate" \
+  -H "Content-Type: text/plain" \
+  -d "{\"authId\": \"${AUTH_ID}\", \"authPassword\": \"${AUTH_PASSWORD}\", \"name\": \"家賃\", \"type\": \"expense\", \"parentCategory\": \"住居費\", \"childCategory\": \"家賃\", \"storeName\": \"管理会社A\", \"persons\": [\"太郎\", \"花子\"], \"amount\": 80000, \"day\": 27, \"memo\": \"\"}"
+```
+
+### 固定費の更新
+
+```bash
+curl -L -X POST "${BASE_URL}?action=fixedCostUpdate" \
+  -H "Content-Type: text/plain" \
+  -d "{\"authId\": \"${AUTH_ID}\", \"authPassword\": \"${AUTH_PASSWORD}\", \"id\": \"<FIXED_COST_ID>\", \"amount\": 82000}"
+```
+
+### 固定費の削除
+
+```bash
+curl -L -X POST "${BASE_URL}?action=fixedCostDelete" \
+  -H "Content-Type: text/plain" \
+  -d "{\"authId\": \"${AUTH_ID}\", \"authPassword\": \"${AUTH_PASSWORD}\", \"id\": \"<FIXED_COST_ID>\"}"
 ```
 

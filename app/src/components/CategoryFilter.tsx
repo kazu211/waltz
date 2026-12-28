@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { NO_CHILD_LABEL } from '../lib/aggregate';
 import { catKey, type CategoryTree } from '../lib/category';
 
 type Props = {
@@ -108,7 +109,7 @@ export default function CategoryFilter({ tree, selected, onApply, onClose, varia
         <div className="border-t border-gray-100 my-1" />
 
         {visible.length === 0 ? (
-          <p className="px-3 py-4 text-center text-xs text-gray-400 font-normal">該当するカテゴリがありません</p>
+          <p className="px-3 py-4 text-center text-xs text-gray-500 font-normal">該当するカテゴリがありません</p>
         ) : visible.map(({ parent, children }) => {
           const hasChildren = children.some(c => c !== '');
           const state = parentState(parent, children);
@@ -149,7 +150,7 @@ export default function CategoryFilter({ tree, selected, onApply, onClose, varia
                     onChange={() => toggleChild(parent, child)}
                     className="w-4 h-4 accent-blue-600"
                   />
-                  {child || '（未分類）'}
+                  {child || NO_CHILD_LABEL}
                 </label>
               ))}
             </div>

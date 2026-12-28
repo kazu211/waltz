@@ -31,10 +31,27 @@
 
 ## シート構成
 
+- どのシートも1行目がヘッダー、データは2行目以降
+- シートが存在しない場合は `initializeSpreadsheet()` 関数で作成（GAS エディタから手動実行）
+
+### 家計簿
+
 - シート名: `家計簿`
 - ヘッダー行（1行目）: `id | date | type | parentCategory | childCategory | storeName | persons | amount | memo`
-- データは2行目以降
-- シートが存在しない場合は `initializeSpreadsheet()` 関数で作成（GAS エディタから手動実行）
+
+### カテゴリ・メンバー
+
+- シート名: `カテゴリ`。ヘッダー行（1行目）: `id | type | parentCategory | childCategory`
+- シート名: `メンバー`。ヘッダー行（1行目）: `id | name`
+- API は読み取り専用（編集はスプレッドシート上で直接行う）。シートが無い場合は空配列を返す
+
+### 固定費
+
+- シート名: `固定費`
+- ヘッダー行（1行目）: `id | name | type | parentCategory | childCategory | storeName | persons | amount | day | memo`
+- `persons` は家計簿シートと同じカンマ区切り。`day` は 1〜31 の整数（その月に無い日を月末に丸めるのは画面側）
+- 後から追加したシートのため、`fixedCostList` はシートが無くても空配列を返す。変更系はエラーにして `initializeSpreadsheet()` の実行を案内する
+- 既存のスプレッドシートに足すときも `initializeSpreadsheet()` を実行する（無いシートだけを作り、既存のシートは変更しない）
 
 ## clasp 操作
 
